@@ -1,13 +1,15 @@
 
-chrome.runtime.onConnect.addListener(function (port) {
-  console.log('connected to: ', port.name);
-  _port = port;
+if (typeof chrome !== 'undefined' && chrome.runtime && chrome.runtime.onConnect) {
+  chrome.runtime.onConnect.addListener(function (port) {
+    console.log('connected to: ', port.name);
+    _port = port;
 
-  _port.onMessage.addListener(processMessages);
-  p_portrt.postMessage({
-    msg: 'hello from popup'
+    _port.onMessage.addListener(processMessages);
+    port.postMessage({
+      msg: 'hello from popup'
+    });
   });
-});
+}
 
 document.addEventListener('DOMContentLoaded', function() {
 
@@ -23,24 +25,29 @@ document.addEventListener('DOMContentLoaded', function() {
 
   // addDemographicForm();
 
-  chrome.tabs.query({ active: true, currentWindow: true }, function(tabs) {
-    chrome.tabs.sendMessage(tabs[0].id, { type: 'gradio?' }, function(response) {
-      if (chrome.runtime.lastError) {
-        // console.log("error sending gradio? message to content script");
-      }
-      if (response && response.gradio) {
-        getUserStateAndShow();
-      } else {
-        unsupportedMessage.classList.remove("hidden");
+  if (typeof chrome !== 'undefined' && chrome.tabs) {
+    chrome.tabs.query({ active: true, currentWindow: true }, function(tabs) {
+      if (tabs && tabs.length > 0) {
+        chrome.tabs.sendMessage(tabs[0].id, { type: 'gradio?' }, function(response) {
+          if (chrome.runtime.lastError) {
+            // console.log("error sending gradio? message to content script");
+          }
+          if (response && response.gradio) {
+            getUserStateAndShow();
+          } else {
+            unsupportedMessage.classList.remove("hidden");
+          }
+        });
       }
     });
-  });
+  }
 
   addCopyButton();
   handleFAQClick();
   buildConversationsTable();
   addSharedCounter();
   addDownloadButton();
+  addPersonaButtonLogic();
 
   function handleFAQClick() {
     // Get all FAQ items
@@ -76,6 +83,54 @@ document.addEventListener('DOMContentLoaded', function() {
         console.log("toggle faq item", item);
       });
       isFaqVisible = !isFaqVisible;
+    });
+  }
+
+  function addPersonaButtonLogic() {
+    const personaButton = document.getElementById("personaButton");
+    const personaResult = document.getElementById("persona-result");
+    const personaName = document.getElementById("persona-name");
+
+    personaButton.addEventListener("click", () => {
+      personaButton.textContent = "Analyzing...";
+      personaButton.disabled = true;
+
+      getFromStorage("user_id").then(user_id => {
+        if (user_id) {
+          // IMPORTANT: Replace with your production server URL
+          const apiUrl = `https://share-lm-4e25a5769ac0.herokuapp.com/api/persona?user_id=${user_id}`;
+
+          fetch(apiUrl)
+            .then(response => {
+              if (!response.ok) {
+                throw new Error(`HTTP error! status: ${response.status}`);
+              }
+              return response.json();
+            })
+            .then(data => {
+              if (data.error) {
+                alert(`Error: ${data.error}`);
+                return;
+              }
+              personaName.textContent = `Your Persona: ${data.persona}`;
+
+              personaResult.classList.remove("hidden");
+            })
+            .catch(error => {
+              console.error("Error fetching persona:", error);
+              alert("Could not retrieve your persona. Make sure the server is running and you have shared some conversations.");
+            })
+            .finally(() => {
+              personaButton.textContent = "Analyze My Persona";
+              personaButton.disabled = false;
+            });
+
+        } else {
+          alert("User ID not found. Please use the extension first.");
+          personaButton.textContent = "Analyze My Persona";
+          personaButton.disabled = false;
+        }
+      });
     });
   }
 
